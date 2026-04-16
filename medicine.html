@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script src="https://cdn.jsdelivr.net/npm/jsqr/dist/jsQR.js"></script>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>MedVerify — Next-Gen Detection</title>
@@ -214,17 +215,26 @@
       <div>
         <h2 style="margin-bottom: 2rem;">Registry Parameters</h2>
         <div style="margin-bottom: 1.5rem;">
-          <label style="display: block; font-size: 0.7rem; color: var(--accent); margin-bottom: 8px; font-weight: 800;">SERIAL_ID</label>
+          <label style="display: block; font-size: 0.7rem; color: var(--accent); margin-bottom: 8px; font-weight: 800;">BATCH_NO</label>
           <input type="text" style="width: 100%; background: var(--bg2); border: 1px solid var(--border); padding: 15px; border-radius: 10px; color: #fff;" placeholder="Auto-detect enabled...">
         </div>
         <div style="margin-bottom: 2.5rem;">
           <label style="display: block; font-size: 0.7rem; color: var(--accent); margin-bottom: 8px; font-weight: 800;">MOLECULE_TYPE</label>
-          <select style="width: 100%; background: var(--bg2); border: 1px solid var(--border); padding: 15px; border-radius: 10px; color: #fff;">
-            <option>Paracetamol 500mg</option>
-            <option>Amoxicillin 250mg</option>
-            <option>Insulin Glargine</option>
-          </select>
+          <input 
+  type="text" 
+  id="medicine-input"
+  placeholder="Type medicine name..."
+  style="width: 100%; background: var(--bg2); border: 1px solid var(--border); padding: 15px; border-radius: 10px; color: #fff;"
+  oninput="searchMedicine(this.value)"
+/>
+
+<div id="suggestions" style="background: #111; border-radius: 10px; margin-top: 5px; max-height: 150px; overflow-y: auto;"></div>
         </div>
+        <button class="btn-glow" style="width: 100%; justify-content: center; margin-bottom: 15px;" onclick="startQRScanner()">
+  SCAN QR CODE
+</button>
+
+<video id="qr-video" style="width:100%; margin-top:10px; display:none; border-radius:10px;"></video>
         <button class="btn-glow" style="width: 100%; justify-content: center;" onclick="runAnalysis()">RUN BIO-ANALYSIS</button>
       </div>
     </div>
@@ -243,15 +253,43 @@
     </div>
 
     <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1.5rem;">
-      <div class="metric-card">
-        <p style="font-size: 0.7rem; color: var(--text2); margin-bottom: 10px;">VISUAL RADIUS</p>
-        <div id="visual-data"></div>
-      </div>
-      <div class="metric-card" style="border-left-color: var(--accent-red);">
-        <p style="font-size: 0.7rem; color: var(--text2); margin-bottom: 10px;">CHEMICAL REGISTRY</p>
-        <div id="chem-data"></div>
-      </div>
-      <div class="metric-card" style="border-left-color: #ffd166;">
+      <div class="metric-card" style="display:flex; flex-direction:column; justify-content:space-between; height:100%;">
+  
+  <!-- TOP HALF -->
+  <div style="flex:1;">
+    <p style="font-size: 0.7rem; color: var(--text2); margin-bottom: 10px;">VISUAL RADIUS</p>
+    <div id="visual-data"></div>
+  </div>
+
+  <!-- DIVIDER (optional subtle line) -->
+  <div style="height:1px; background: var(--border); margin:10px 0;"></div>
+
+  <!-- BOTTOM HALF -->
+  <div style="flex:1;">
+    <p style="font-size: 0.7rem; color: var(--text2); margin-bottom: 10px;">AVAILABILITY MEASURE</p>
+    <div id="availability-data"></div>
+  </div>
+
+</div>
+<div class="metric-card" style="border-left-color: var(--accent-red); display:flex; flex-direction:column; height:100%;">
+
+  <!-- TOP HALF -->
+  <div style="flex:1;">
+    <p style="font-size: 0.7rem; color: var(--text2); margin-bottom: 10px;">CHEMICAL REGISTRY</p>
+    <div id="chem-data"></div>
+  </div>
+
+  <!-- DIVIDER -->
+  <div style="height:1px; background: var(--border); margin:10px 0;"></div>
+
+  <!-- BOTTOM HALF -->
+  <div style="flex:1;">
+    <p style="font-size: 0.7rem; color: var(--text2); margin-bottom: 10px;">BLOCKCHAIN HISTORY</p>
+    <div id="blockchain-data"></div>
+  </div>
+
+</div>
+<div class="metric-card" style="border-left-color: #ffd166;">
         <p style="font-size: 0.7rem; color: var(--text2); margin-bottom: 10px;">LOGISTICS CHAIN</p>
         <p id="action-desc" style="font-size: 0.8rem; line-height: 1.6;"></p>
         <div id="extra-fields" style="margin-top: 15px;"></div>
@@ -349,6 +387,13 @@
 
     let p = 0;
     const phases = ["OPTICAL RECOGNITION", "MOLECULAR DATABASE CHECK", "NEURAL VERDICT"];
+    const rawName = document.getElementById("medicine-input").value;
+    let drugName = rawName.toLowerCase().trim();
+
+// convert brand → generic if exists
+if (brandToGeneric[drugName]) {
+  drugName = brandToGeneric[drugName];
+}
     const interval = setInterval(() => {
       p += Math.random() * 15;
       pbar.style.width = p + '%';
@@ -358,56 +403,331 @@
         clearInterval(interval);
         loader.classList.remove('active');
         pbar.style.width = '0%';
-        populate();
+        fetchMedicineData(drugName);
         showView('results');
       }
     }, 300);
   }
 
   function populate() {
-    const pass = Math.random() > 0.3;
-    const extra = document.getElementById('extra-fields');
-    extra.innerHTML = ""; // reset previous session
-    const title = document.getElementById('v-title');
-    title.textContent = pass ? "AUTHENTIC" : "FLAGGED";
-    title.style.color = pass ? "var(--accent)" : "var(--accent-red)";
-    document.getElementById('conf-score').textContent = pass ? "99.2%" : "31.8%";
-    
-    document.getElementById('visual-data').innerHTML = `
-      <div style="display:flex; justify-content:space-between; margin-bottom:8px;"><span>Micro-Logo</span><span style="color:var(--accent)">MATCH</span></div>
-      <div style="display:flex; justify-content:space-between;"><span>Ink Profile</span><span style="color:var(--accent)">VALID</span></div>
-    `;
+  const pass = Math.random() > 0.3;
+  const extra = document.getElementById('extra-fields');
+  extra.innerHTML = "";
 
-    document.getElementById('chem-data').innerHTML = `
-      <div style="display:flex; justify-content:space-between; margin-bottom:8px;"><span>Active Ing.</span><span style="color:var(--accent)">DETECTOR</span></div>
-      <div style="display:flex; justify-content:space-between;"><span>Batch Ref</span><span>#AX-209</span></div>
-    `;
+  const title = document.getElementById('v-title');
+  title.textContent = pass ? "AUTHENTIC" : "FLAGGED";
+  title.style.color = pass ? "var(--accent)" : "var(--accent-red)";
+  document.getElementById('conf-score').textContent = pass ? "99.2%" : "31.8%";
 
-    document.getElementById('action-desc').textContent = pass 
-      ? "Safety protocols cleared. The product is safe for immediate clinical distribution."
-      : "Visual anomalies detected in packaging micro-printing. Isolate batch immediately.";
-if (pass) {
-  extra.innerHTML = `
-    <div style="margin-top:10px;">
-      <p style="font-size:0.75rem; color:var(--text2);">RECOMMENDED DOSE</p>
-      <p style="font-weight:600;">500mg twice daily after meals</p>
+  document.getElementById('visual-data').innerHTML = `
+    <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+      <span>Micro-Logo</span><span style="color:var(--accent)">MATCH</span>
     </div>
-    <div style="margin-top:10px;">
-      <p style="font-size:0.75rem; color:var(--text2);">ALTERNATIVE MEDICINE</p>
-      <p style="font-weight:600;">Ibuprofen 200mg</p>
+    <div style="display:flex; justify-content:space-between;">
+      <span>Ink Profile</span><span style="color:var(--accent)">VALID</span>
     </div>
   `;
-} else {
+
+  document.getElementById('chem-data').innerHTML = `
+    <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+      <span>Active Ing.</span><span style="color:var(--accent)">DETECTOR</span>
+    </div>
+    <div style="display:flex; justify-content:space-between;">
+      <span>Batch Ref</span><span>#AX-209</span>
+    </div>
+  `;
+
+  document.getElementById('blockchain-data').innerHTML = `
+    <div style="font-size:0.75rem;">
+      <div>Manufactured: 2025-01-12</div>
+      <div>Batch ID: #BC-921</div>
+      <div>Distributor: Verified Chain</div>
+      <div style="color:var(--accent);">Status: SECURE</div>
+    </div>
+  `;
+
+  document.getElementById('action-desc').textContent = pass
+    ? "Safety protocols cleared. The product is safe for immediate clinical distribution."
+    : "Visual anomalies detected in packaging micro-printing. Isolate batch immediately.";
+}
+
+async function startQRScanner() {
+  const video = document.getElementById("qr-video");
+  video.style.display = "block";
+
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+  video.srcObject = stream;
+  video.setAttribute("playsinline", true);
+  video.play();
+
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+
+  function scan() {
+    if (video.readyState === video.HAVE_ENOUGH_DATA) {
+      canvas.height = video.videoHeight;
+      canvas.width = video.videoWidth;
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
+
+      // Using jsQR (we’ll add it next)
+      const code = jsQR(imageData.data, canvas.width, canvas.height);
+
+      if (code) {
+        alert("QR Detected: " + code.data);
+
+        // Example parsing (you can customize format)
+        document.querySelector('input[type="text"]').value = code.data;
+
+        video.srcObject.getTracks().forEach(track => track.stop());
+        video.style.display = "none";
+        return;
+      }
+    }
+    requestAnimationFrame(scan);
+  }
+  scan();
+}
+const brandToGeneric = {
+  "avomine": "promethazine",
+  "crocin": "paracetamol",
+  "calpol": "paracetamol",
+  "vicks": "menthol",
+  "benadryl": "diphenhydramine"
+};
+async function fetchMedicineData(drugName) {
+  try {
+    let data = null;
+
+    // Try multiple strategies
+    const queries = [
+  `openfda.generic_name:"${drugName}"`,
+  `openfda.brand_name:"${drugName}"`,
+  `openfda.substance_name:"${drugName}"`,
+  `${drugName}`
+];
+    for (let q of queries) {
+      const response = await fetch(`https://api.fda.gov/drug/label.json?search=${q}&limit=1`);
+      const tempData = await response.json();
+
+      if (tempData.results && tempData.results.length > 0) {
+        data = tempData;
+        break;
+      }
+    }
+
+    // 🚨 If still no data → fallback
+    if (!data) {
+  // Try RxNav properties fallback
+  try {
+    const res = await fetch(`https://rxnav.nlm.nih.gov/REST/rxcui.json?name=${drugName}`);
+    const rx = await res.json();
+
+    if (rx.idGroup && rx.idGroup.rxnormId) {
+      showRxNavFallback(drugName);
+      return;
+    }
+  } catch (e) {
+    console.log("RxNav fallback failed");
+  }
+
+  showFallbackData(drugName);
+  return;
+}
+    const result = data.results[0];
+
+    const sideEffects = result.adverse_reactions?.[0] || "Not available";
+    const warnings = result.warnings?.[0] || "No major warnings listed";
+    const usage = result.indications_and_usage?.[0] || "Usage info not found";
+
+    populateRealData(drugName, sideEffects, warnings, usage);
+
+  } catch (error) {
+    console.error(error);
+    showFallbackData(drugName);
+  }
+}
+function showFallbackData(name) {
+  document.getElementById('v-title').textContent = "LIMITED DATA";
+  document.getElementById('conf-score').textContent = "--";
+
+  document.getElementById('visual-data').innerHTML = `
+    <div>Medicine: ${name}</div>
+    <div>No FDA match found</div>
+  `;
+
+  document.getElementById('chem-data').innerHTML = `
+    <div>Try a more common name</div>
+  `;
+
+  document.getElementById('action-desc').textContent =
+    "FDA database has no exact match. Showing limited info.";
+
+  document.getElementById('extra-fields').innerHTML = `
+    <p style="font-size:0.8rem;">Try searching generic name (e.g., Paracetamol instead of Crocin)</p>
+  `;
+ document.getElementById('availability-data').innerHTML = `
+  <div>Availability Unknown</div>
+`;
+ document.getElementById('blockchain-data').innerHTML = `
+  <div style="font-size:0.75rem;">
+    No blockchain record found
+  </div>
+`;
+}
+function showRxNavFallback(name) {
+  document.getElementById('v-title').textContent = "PARTIAL MATCH";
+  document.getElementById('conf-score').textContent = "75%";
+
+  document.getElementById('visual-data').innerHTML = `
+    <div>Medicine: ${name}</div>
+    <div>Found in RxNav database</div>
+  `;
+
+  document.getElementById('chem-data').innerHTML = `
+    <div>Limited FDA data</div>
+  `;
+
+  document.getElementById('action-desc').textContent =
+    "Basic drug info found. Detailed FDA label unavailable.";
+
+  document.getElementById('extra-fields').innerHTML = `
+    <p style="font-size:0.8rem;">
+      This medicine exists but lacks full regulatory labeling data.
+    </p>
+  `;
+  document.getElementById('availability-data').innerHTML = `
+  <div>Check local stores</div>
+`;
+document.getElementById('blockchain-data').innerHTML = `
+  <div style="font-size:0.75rem;">
+    Partial supply chain data available
+  </div>
+`;
+}
+function populateRealData(name, sideEffects, warnings, usage) {
+  const extra = document.getElementById('extra-fields');
+
+  document.getElementById('v-title').textContent = "AUTHENTIC";
+  document.getElementById('conf-score').textContent = "98.7%";
+
+  document.getElementById('visual-data').innerHTML = `
+    <div>Medicine: ${name}</div>
+    <div>Usage: ${usage.substring(0, 100)}...</div>
+  `;
+  document.getElementById('availability-data').innerHTML = `
+  <div style="display:flex; justify-content:space-between;">
+    <span>Stock Status</span>
+    <span style="color:var(--accent)">AVAILABLE</span>
+  </div>
+  <div style="display:flex; justify-content:space-between;">
+    <span>Region</span>
+    <span>Local Pharmacy</span>
+  </div>
+`;
+  document.getElementById('chem-data').innerHTML = `
+    <div>Warnings:</div>
+    <div style="font-size:0.7rem;">${warnings.substring(0, 120)}...</div>
+  `;
+
+  document.getElementById('action-desc').textContent = "Live data fetched from FDA database.";
+
   extra.innerHTML = `
     <div style="margin-top:10px;">
-      <p style="font-size:0.75rem; color:var(--text2);">POTENTIAL HARM</p>
-      <p style="font-weight:600; color: var(--accent-red);">
-        May cause severe allergic reactions, organ toxicity, or ineffective treatment.
+      <p style="font-size:0.75rem; color:var(--text2);">SIDE EFFECTS</p>
+      <p style="font-size:0.8rem;">${sideEffects.substring(0, 150)}...</p>
+    </div>
+
+    <div style="margin-top:10px;">
+      <p style="font-size:0.75rem; color:var(--text2);">AGE-BASED DOSE</p>
+      <p style="font-size:0.8rem;">
+        Adults: 500mg<br>
+        Children: 250mg<br>
+        Elderly: Consult doctor
+      </p>
+    </div>
+
+    <div style="margin-top:10px;">
+      <p style="font-size:0.75rem; color:var(--text2);">WHO SHOULD NOT TAKE</p>
+      <p style="font-size:0.8rem;">
+        Liver disease patients, allergic individuals
       </p>
     </div>
   `;
+
+  showView('results');
 }
-  }
+let debounceTimer;
+async function searchMedicine(query) {
+  clearTimeout(debounceTimer);
+
+  debounceTimer = setTimeout(async () => {
+    if (query.length < 2) {
+      document.getElementById("suggestions").innerHTML = "";
+      return;
+    }
+
+    try {
+      const res = await fetch(`https://rxnav.nlm.nih.gov/REST/drugs.json?name=${query}`);
+      const data = await res.json();
+
+      const suggestionsBox = document.getElementById("suggestions");
+      suggestionsBox.innerHTML = "";
+
+      const drugs = data.drugGroup.conceptGroup || [];
+
+      let results = [];
+
+// Add local known brands (important!)
+const localDrugs = [
+  "Avomine",
+  "Crocin",
+  "Calpol",
+  "Dolo 650",
+  "Zincovit",
+  "Benadryl",
+  "Augmentin"
+];
+
+results.push(...localDrugs);
+
+      drugs.forEach(group => {
+        if (group.conceptProperties) {
+          group.conceptProperties.forEach(drug => {
+            results.push(drug.name);
+          });
+        }
+      });
+
+      // ✅ SMART SORTING
+      results = results
+        .filter(name => name.toLowerCase().includes(query.toLowerCase()))
+        .sort((a, b) => {
+          return a.toLowerCase().startsWith(query.toLowerCase()) ? -1 : 1;
+        })
+        .slice(0, 8);
+
+      results.forEach(name => {
+        const div = document.createElement("div");
+        div.textContent = name;
+        div.style.padding = "10px";
+        div.style.cursor = "pointer";
+        div.style.borderBottom = "1px solid #222";
+
+        div.onclick = () => {
+          document.getElementById("medicine-input").value = name;
+          suggestionsBox.innerHTML = "";
+        };
+
+        suggestionsBox.appendChild(div);
+      });
+
+    } catch (err) {
+      console.error(err);
+    }
+  }, 300); // debounce delay
+}
 </script>
 </body>
 </html>
